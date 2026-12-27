@@ -75,16 +75,25 @@ fun quebrar(texto: String, largura: Int = 24): String =
         l
     }.joinToString("\n")
 
-private class Texto(private val altura: Float, private val conteudo: (Long) -> SpannableString) : TextOverlay() {
+private class Texto(altura: Float, private val conteudo: (Long) -> SpannableString) : TextOverlay() {
     private val posicao = StaticOverlaySettings.Builder().setBackgroundFrameAnchor(0f, altura).build()
     override fun getText(presentationTimeUs: Long) = conteudo(presentationTimeUs / 1000)
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings = posicao
 }
 
+/** Converte o tempo dos quadros de um clipe em tempo da linha do tempo. */
+private class Relogio(private val inicioDoClipeUs: Long) {
+    private var primeiroUs: Long? = null
+    fun linhaDoTempoMs(us: Long): Long {
+        val primeiro = primeiroUs ?: us.also { primeiroUs = it }
+        return (inicioDoClipeUs + us - primeiro) / 1000
+    }
+}
+
 /** Escurece a imagem por um instante em cada corte. */
-private class Transicao(private val cortesMs: List<Long>) : RgbMatrix {
+private class Transicao(private val relogio: Relogio, private val cortesMs: List<Long>) : RgbMatrix {
     override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
-        val ms = presentationTimeUs / 1000
+        val ms = relogio.linhaDoTempoMs(presentationTimeUs)
         val distancia = cortesMs.minOfOrNull { Math.abs(it - ms) } ?: 1000L
         val v = (distancia / 250f).coerceIn(0f, 1f)
         return floatArrayOf(v, 0f, 0f, 0f, 0f, v, 0f, 0f, 0f, 0f, v, 0f, 0f, 0f, 0f, 1f)
@@ -130,7 +139,12 @@ class Exportador(private val ctx: Context) {
             largura, altura,
             if (p.preencher) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT
         )
-        val videos = p.clipes.map { c ->
+        val fonte = saida.lado / 16
+        val vazio = SpannableString(" ")
+        val titulo = if (p.titulo.isBlank()) null else formatarTexto(quebrar(p.titulo), -1, 0, fonte)
+        val linhas = p.linhas()
+        val cortes = if (p.transicao) (1 until p.clipes.size).map { p.inicioDoClipe(it) } else emptyList()
+        val videos = p.clipes.mapIndexed { indice, c ->
             val item = MediaItem.Builder()
                 .setUri(Uri.parse(c.uri))
                 .setClippingConfiguration(
@@ -148,6 +162,17 @@ class Exportador(private val ctx: Context) {
             audio.add(volume(c.volume))
             video.addAll(cores(c.filtro))
             video.add(tela)
+            val relogio = Relogio(p.inicioDoClipe(indice) * 1000)
+            if (cortes.isNotEmpty()) video.add(Transicao(relogio, cortes))
+            val textos = mutableListOf<TextureOverlay>()
+            if (titulo != null) textos.add(Texto(0.7f) { titulo })
+            if (linhas.isNotEmpty()) textos.add(Texto(-0.65f) { tempoMs ->
+                val ms = relogio.linhaDoTempoMs(tempoMs * 1000)
+                val l = linhas.firstOrNull { ms >= it.inicioMs && ms <= it.fimMs }
+                if (l == null) vazio
+                else formatarTexto(quebrar(l.texto), l.palavraEm(ms), p.estiloLegenda, fonte)
+            })
+            if (textos.isNotEmpty()) video.add(OverlayEffect(ImmutableList.copyOf(textos)))
             video.add(FrameDropEffect.createDefaultFrameDropEffect(saida.fps.toFloat()))
             EditedMediaItem.Builder(item).setEffects(Effects(audio, video)).build()
         }
@@ -160,27 +185,7 @@ class Exportador(private val ctx: Context) {
             sequencias.add(EditedMediaItemSequence.Builder(listOf(trilha)).setIsLooping(true).build())
         }
 
-        val globais = mutableListOf<Effect>()
-        if (p.transicao && p.clipes.size > 1) {
-            globais.add(Transicao((1 until p.clipes.size).map { p.inicioDoClipe(it) }))
-        }
-        val textos = mutableListOf<TextureOverlay>()
-        val fonte = saida.lado / 16
-        val vazio = SpannableString(" ")
-        if (p.titulo.isNotBlank()) {
-            val t = formatarTexto(quebrar(p.titulo), -1, 0, fonte)
-            textos.add(Texto(0.7f) { t })
-        }
-        val linhas = p.linhas()
-        if (linhas.isNotEmpty()) textos.add(Texto(-0.65f) { ms ->
-            val l = linhas.firstOrNull { ms >= it.inicioMs && ms <= it.fimMs }
-            if (l == null) vazio
-            else formatarTexto(quebrar(l.texto), l.palavraEm(ms), p.estiloLegenda, fonte)
-        })
-        if (textos.isNotEmpty()) globais.add(OverlayEffect(ImmutableList.copyOf(textos)))
-
         val composicao = Composition.Builder(sequencias).experimentalSetForceAudioTrack(true)
-        if (globais.isNotEmpty()) composicao.setEffects(Effects(emptyList(), globais))
 
         val temp = File(ctx.cacheDir, "saida.mp4")
         temp.delete()

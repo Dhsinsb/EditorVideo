@@ -433,7 +433,17 @@ class MainActivity : ComponentActivity() {
                     resultado.onSuccess {
                         mudar(it)
                         avisar("Pronto: ${it.clipes.size} clipes, ${it.duracaoMs / 1000} s. Use ↶ para desfazer.")
-                    }.onFailure { avisar("Erro: ${it.message}") }
+                        if (pedido.legendas) {
+                            val n = it.linhas().size
+                            mensagem(
+                                if (n == 0) "Nenhuma fala foi reconhecida neste vídeo."
+                                else "$n linhas de legenda criadas. Toque em ▶ para conferir."
+                            )
+                        }
+                    }.onFailure {
+                        avisar("Erro: ${it.message}")
+                        mensagem("Não deu certo: ${it.javaClass.simpleName}: ${it.message}")
+                    }
                 }
             }
         }.start()
@@ -530,6 +540,10 @@ class MainActivity : ComponentActivity() {
 
     private fun avisar(msg: String) {
         status.text = msg
+    }
+
+    private fun mensagem(texto: String) {
+        AlertDialog.Builder(this).setMessage(texto).setPositiveButton("OK", null).show()
     }
 
     private fun escolher(titulo: String, opcoes: List<String>, acao: (Int) -> Unit) {
