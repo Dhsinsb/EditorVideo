@@ -1,0 +1,21 @@
+EDITOR DE VÍDEO - como gerar o APK
+
+No computador:
+1. Instale o Android Studio.
+2. Descompacte este zip e abra a pasta EditorVideo (File > Open).
+3. Espere sincronizar (precisa de internet).
+4. Menu Build > Build APK(s).
+5. O arquivo fica em app/build/outputs/apk/debug/app-debug.apk
+
+Sem Android Studio: envie o conteúdo desta pasta (inclusive .github) para um
+repositório no GitHub. Na aba Actions, abra "Gerar APK" e baixe o resultado.
+
+Como usar o app (ordem recomendada):
+1. Adicionar vídeos e cortar.
+2. Editar sozinho (opcional).
+3. Gerar legendas (sempre depois dos cortes; mudar um corte apaga as legendas).
+4. Música e texto, depois Exportar.
+
+As legendas baixam um modelo de voz em português na primeira vez (precisa de internet).
+O vídeo sai em formato vertical 720x1280.
+Este código ainda não foi compilado nem testado.
