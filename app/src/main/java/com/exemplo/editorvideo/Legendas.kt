@@ -1,14 +1,13 @@
 package com.exemplo.editorvideo
 
 import android.content.Context
+import android.net.Uri
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
 import java.io.File
 import java.net.URL
 import java.util.zip.ZipInputStream
-
-data class Legenda(val inicioMs: Long, val fimMs: Long, val texto: String)
 
 /** Legendas automáticas em português, processadas no próprio celular (Vosk). */
 object Legendas {
@@ -40,33 +39,37 @@ object Legendas {
         return pasta
     }
 
-    fun gerar(ctx: Context, clipes: List<Clipe>, aviso: (String) -> Unit): List<Legenda> {
-        val resultado = mutableListOf<Legenda>()
+    /** Reconhece a fala de cada vídeo usado no projeto (tempo do vídeo original). */
+    fun gerar(ctx: Context, clipes: List<Clipe>, aviso: (String) -> Unit): List<Palavra> {
+        val resultado = mutableListOf<Palavra>()
+        val videos = clipes.groupBy { it.uri }
         Model(pastaModelo(ctx, aviso).absolutePath).use { modelo ->
-            var deslocamento = 0L
-            clipes.forEachIndexed { i, clipe ->
-                aviso("Ouvindo o clipe ${i + 1} de ${clipes.size}...")
+            videos.entries.forEachIndexed { i, (uri, partes) ->
+                aviso("Ouvindo o vídeo ${i + 1} de ${videos.size}...")
+                val inicio = partes.minOf { it.inicioMs }
+                val fim = partes.maxOf { it.fimMs }
                 Recognizer(modelo, Audio.TAXA.toFloat()).use { rec ->
                     rec.setWords(true)
-                    Audio.decodificar(ctx, clipe.uri, clipe.inicioMs, clipe.fimMs) { bloco ->
-                        if (rec.acceptWaveForm(bloco, bloco.size)) ler(rec.result, deslocamento, resultado)
+                    Audio.decodificar(ctx, Uri.parse(uri), inicio, fim) { bloco ->
+                        if (rec.acceptWaveForm(bloco, bloco.size)) ler(rec.result, uri, inicio, resultado)
                     }
-                    ler(rec.finalResult, deslocamento, resultado)
+                    ler(rec.finalResult, uri, inicio, resultado)
                 }
-                deslocamento += clipe.fimMs - clipe.inicioMs
             }
         }
         return resultado
     }
 
-    private fun ler(json: String, deslocamento: Long, saida: MutableList<Legenda>) {
+    private fun ler(json: String, uri: String, base: Long, saida: MutableList<Palavra>) {
         val palavras = JSONObject(json).optJSONArray("result") ?: return
-        (0 until palavras.length()).map { palavras.getJSONObject(it) }.chunked(4).forEach { grupo ->
+        for (i in 0 until palavras.length()) {
+            val p = palavras.getJSONObject(i)
             saida.add(
-                Legenda(
-                    deslocamento + (grupo.first().getDouble("start") * 1000).toLong(),
-                    deslocamento + (grupo.last().getDouble("end") * 1000).toLong(),
-                    grupo.joinToString(" ") { it.getString("word") }
+                Palavra(
+                    uri,
+                    base + (p.getDouble("start") * 1000).toLong(),
+                    base + (p.getDouble("end") * 1000).toLong(),
+                    p.getString("word")
                 )
             )
         }

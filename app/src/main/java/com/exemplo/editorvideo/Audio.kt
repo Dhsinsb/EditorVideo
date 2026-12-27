@@ -82,8 +82,8 @@ object Audio {
         }
     }
 
-    /** Edição automática: devolve os trechos (ms) que têm som. */
-    fun trechosComSom(ctx: Context, uri: Uri, inicioMs: Long, fimMs: Long): List<Pair<Long, Long>> {
+    /** Devolve os trechos (ms) que têm som, cada um com seu volume médio. */
+    fun trechosComSom(ctx: Context, uri: Uri, inicioMs: Long, fimMs: Long): List<Pair<LongRange, Double>> {
         val janela = TAXA * 30 / 1000 // 30 ms
         val volumes = mutableListOf<Double>()
         var soma = 0.0
@@ -98,20 +98,24 @@ object Audio {
                 }
             }
         }
-        if (volumes.isEmpty()) return listOf(inicioMs to fimMs)
+        if (volumes.isEmpty()) return listOf(inicioMs..fimMs to 0.0)
 
         val alto = volumes.sorted()[(volumes.size * 0.95).toInt()]
         val limite = maxOf(alto * 0.12, 200.0)
-        val trechos = mutableListOf<Pair<Long, Long>>()
+        val trechos = mutableListOf<LongRange>()
         volumes.forEachIndexed { i, v ->
             if (v < limite) return@forEachIndexed
             val a = maxOf(inicioMs, inicioMs + i * 30L - 150)
             val b = minOf(fimMs, inicioMs + (i + 1) * 30L + 250)
             val ultimo = trechos.lastOrNull()
             // pausas curtas (< 300 ms) continuam no mesmo trecho
-            if (ultimo != null && a - ultimo.second < 300) trechos[trechos.lastIndex] = ultimo.first to b
-            else trechos.add(a to b)
+            if (ultimo != null && a - ultimo.last < 300) trechos[trechos.lastIndex] = ultimo.first..b
+            else trechos.add(a..b)
         }
-        return trechos.ifEmpty { listOf(inicioMs to fimMs) }
+        return trechos.ifEmpty { listOf(inicioMs..fimMs) }.map { t ->
+            val de = ((t.first - inicioMs) / 30).toInt().coerceIn(0, volumes.lastIndex)
+            val ate = ((t.last - inicioMs) / 30).toInt().coerceIn(de, volumes.lastIndex)
+            t to volumes.subList(de, ate + 1).average()
+        }
     }
 }
